@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="BetScout" />
+  <meta name="theme-color" content="#060608" />
+  <title>BetScout</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    html, body { margin: 0; padding: 0; background: #060608; overscroll-behavior: none; }
+    * { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+
+
+// ─── DATA ─────────────────────────────────────────────────────────────────────
+
+const SPORTS = [
+  { id: "football", label: "Футбол",    emoji: "⚽" },
+  { id: "hockey",   label: "Хоккей",    emoji: "🏒" },
+  { id: "tennis",   label: "Теннис",    emoji: "🎾" },
+  { id: "esport",   label: "Кибер",     emoji: "🎮" },
+];
+
+const ESPORT_DISCIPLINES = [
+  { id: "cs2",      label: "CS2" },
+  { id: "dota2",    label: "Dota 2" },
+  { id: "lol",      label: "LoL" },
+  { id: "valorant", label: "Valorant" },
+];
+
+const EXAMPLES = {
+  football: ["Real Madrid","Barcelona","Manchester City","Arsenal","PSG","Bayern Munich","Juventus","Inter Milan","Atletico Madrid","Liverpool","Napoli","Chelsea"],
+  hockey:   ["SKA","ЦСКА","Авангард","Pittsburgh Penguins","Toronto Maple Leafs","Colorado Avalanche","Boston Bruins","Tampa Bay Lightning"],
+  tennis:   ["Djokovic","Alcaraz","Sinner","Swiatek","Sabalenka","Medvedev","Rublev","Zverev","Gauff","Pegula"],
+  esport:   ["Natus Vincere","G2 Esports","Team Spirit","FaZe Clan","Cloud9","Vitality","HEROIC","Astralis","Liquid","MOUZ"],
+};
+
+// ─── SOURCE CONFIGS ────────────────────────────────────────────────────────────
+
+const SOURCE_CONFIGS = {
+  football: {
+    primary: { name: "fbref.com", label: "FBREF" },
+    prompt: (t1, t2) => `⚽ ФУТБОЛ — ИСТОЧНИКИ:
+🔴 ГЛАВНЫЙ — fbref.com: xG, npxG, xGA, PPDA, стандарты, домашняя/выездная статистика отдельно
+🟡 ДОПЫ: sofascore.com (составы/травмы), understat.com (xG матч-по-матчу), transfermarkt.com (травмы/дисквал.), flashscore.com (коэффициенты), 11v11.com (H2H архив), oddschecker.com/odds-portal.com (коэффициенты)
+Собери: последние 5–7 матчей (счета+соперники), H2H 3–5 встреч, травмы с датами, дни отдыха, тотал ТБ2.5 из последних 10, xG за/против.`,
+  },
+  hockey: {
+    primary: { name: "naturalstattrick.com", label: "NAT.STAT.TRICK" },
+    prompt: (t1, t2) => `🏒 ХОККЕЙ — ИСТОЧНИКИ:
+🔴 ГЛАВНЫЙ — naturalstattrick.com: Corsi%, Fenwick% (5v5), xGF%, xGA%, PDO, HDCF%, броски в створ
+🟡 ДОПЫ: hockey-reference.com (H2H), eliteprospects.com (составы/травмы), hockeydb.com (архив H2H), puckpedia.com (лайны), flashscore.com, oddschecker.com/odds-portal.com
+Собери: последние 5–7 матчей, H2H, травмы, PP/PK %, дни отдыха, коэффициенты.`,
+  },
+  tennis: {
+    primary: { name: "tennisabstract.com", label: "TENNIS ABSTRACT" },
+    prompt: (t1, t2) => `🎾 ТЕННИС — ИСТОЧНИКИ:
+🔴 ГЛАВНЫЙ — tennisabstract.com: % выигрыша на 1-й/2-й подаче, брейки, Elo по покрытию, H2H по покрытиям
+🟡 ДОПЫ: atptour.com/wtatennis.com (рейтинг, сетка), ultimatetennisstatistics.com (H2H история), sofascore.com, flashscore.com, oddschecker.com/odds-portal.com
+Собери: форму на покрытии, H2H, усталость (турниры подряд), % подачи, коэффициенты.`,
+  },
+  esport: {
+    cs2:     { primary: { name: "hltv.org", label: "HLTV" },           prompt: (t1, t2) => `🎮 CS2 — 🔴 ГЛАВНЫЙ: hltv.org (рейтинг, форма 10 матчей, пул карт, винрейт карт 3 мес, Rating 2.0 игроков, состав/замены 30 дней)\n🟡 ДОПЫ: liquipedia.net (формат турнира), bo3.gg (карты)\nИщи: "${t1}" и "${t2}" на hltv.org` },
+    dota2:   { primary: { name: "liquipedia.net", label: "LIQUIPEDIA" }, prompt: (t1, t2) => `🎮 DOTA2 — 🔴 ГЛАВНЫЙ: liquipedia.net/dota2 (состав, замены 30 дней, H2H lan/online, счёт карт)\n🟡 ДОПЫ: dotabuff.com (пики/баны, винрейт героев), stratz.com (драфт-статистика)\nИщи: "${t1}" и "${t2}" на liquipedia.net` },
+    lol:     { primary: { name: "gol.gg", label: "GOL.GG" },            prompt: (t1, t2) => `🎮 LOL — 🔴 ГЛАВНЫЙ: gol.gg (firstblood%, dragon%, gold diff 15мин, пики чемпионов, форма 10 игр, H2H)\n🟡 ДОПЫ: liquipedia.net (состав, формат), leagueofgraphs.com (мета патча)\nИщи: "${t1}" и "${t2}" на gol.gg` },
+    valorant:{ primary: { name: "vlr.gg", label: "VLR.GG" },            prompt: (t1, t2) => `🎮 VALORANT — 🔴 ГЛАВНЫЙ: vlr.gg (рейтинг, форма 10 матчей, пул карт, винрейт карт 3 мес, ACS/K-D игроков, агент-пики, замены 30 дней)\n🟡 ДОПЫ: liquipedia.net (формат, расписание)\nИщи: "${t1}" и "${t2}" на vlr.gg` },
+  },
+};
+
+function getSourceCfg(sport, discipline) {
+  if (!sport) return null;
+  if (sport.id === "esport") return discipline ? SOURCE_CONFIGS.esport[discipline.id] : null;
+  return SOURCE_CONFIGS[sport.id];
+}
+
+// ─── PROMPT GENERATORS ────────────────────────────────────────────────────────
+
+const RULES = `⚠️ ЖЁСТКИЕ ПРАВИЛА — нарушение недопустимо:
+- Все данные только из указанных источников. Каждый факт = источник в скобках. Нет источника — факт не используется
+- Запрещены выдуманные цифры, округления "примерно", "как правило"
+- Если данные недоступны — пиши: "ИСТОЧНИК: данные недоступны"
+- Если нет чёткого перевеса — пиши: "явного value нет, воздержаться"
+- ЗАПРЕЩЁН оптимистичный язык: "мотивированы", "должны победить", "выглядят лучше"
+- Коэффициент — только реальный найденный, не выдуманный
+- ИИ не угадывает — ИИ читает источники и делает вывод из цифр`;
+
+function generateSinglePrompt(team1, team2, sport, discipline) {
+  const cfg = getSourceCfg(sport, discipline);
+  const sourceBlock = cfg ? cfg.prompt(team1, team2) : "";
+  const label = `${sport.emoji} ${sport.label}${discipline ? ` (${discipline.label})` : ""}`;
+
+  return `Ты спортивный аналитик по ставкам. Задача — прочитать источники и дать одну обоснованную ставку. Только данные, только цифры.
+
+${RULES}
+
+═══════════════════════════════════════
+МАТЧ: ${team1.trim()} vs ${team2.trim()}
+Спорт: ${label}
+═══════════════════════════════════════
+
+ШАГ 1 — НАЙДИ МАТЧ:
+Поиск: "${team1.trim()} vs ${team2.trim()} next match 2025"
+Определи: турнир, дату, стадию. Если не найден — останови анализ.
+
+ШАГ 2 — ДАННЫЕ ПО ИСТОЧНИКАМ:
+${sourceBlock}
+
+ШАГ 3 — АНАЛИЗ (только из найденных данных):
+
+Заголовок: ${sport.emoji} | [Турнир] | ${team1.trim()} vs ${team2.trim()} | Кф. [реальный]
+
+1. 📊 ИСТОЧНИКИ И ДАННЫЕ
+По каждому источнику: что нашёл / что недоступно. Полнота: достаточно / частично / недостаточно.
+
+2. ⚔️ РАЗБОР ПО ЦИФРАМ
+Только подтверждённые данными факты. Без абстракций.
+
+3. 🧠 КОНТЕКСТ
+Кому важнее — подтверждается таблицей / статистикой / положением в турнире.
+
+4. 💥 РИСКИ ДЛЯ ФАВОРИТА
+Конкретная механика провала. Только из реальных цифр.
+
+5. 🏃 ФИЗИКА
+Дни отдыха, плотность календаря, ротации.
+
+6. 🎯 ИТОГ
+Уверенность: 🔴 Низкая / 🟡 Средняя / 🟢 Высокая
+Ставка: победа / фора / тотал / период / сет / карта
+Коэффициент (найденный). 2–3 предложения — только цифры.
+Если 🔴 → "Ставку не рекомендую. [причина]"
+═══════════════════════════════════════`;
+}
+
+function generateExpressPrompt(events) {
+  const filled = events.filter(e => e.team1.trim().length > 1 && e.team2.trim().length > 1 && e.sport);
+  if (filled.length < 2) return "";
+
+  const eventBlocks = filled.map((ev, i) => {
+    const cfg = getSourceCfg(ev.sport, ev.discipline);
+    const sourceBlock = (cfg && typeof cfg.prompt === "function") ? cfg.prompt(ev.team1.trim(), ev.team2.trim()) : "⚠️ источники для данного спорта/дисциплины не определены";
+    const label = `${ev.sport.emoji} ${ev.sport.label}${ev.discipline ? ` (${ev.discipline.label})` : ""}`;
+    return `─────────────────────────────────────────
+СОБЫТИЕ ${i + 1}: ${ev.team1.trim()} vs ${ev.team2.trim()} [${label}]
+─────────────────────────────────────────
+Поиск матча: "${ev.team1.trim()} vs ${ev.team2.trim()} next match 2025"
+
+ИСТОЧНИКИ:
+${sourceBlock}
+
+Собери: последние матчи (счета), H2H, травмы, дни отдыха, коэффициенты.
+
+АНАЛИЗ СОБЫТИЯ ${i + 1}:
+${ev.sport.emoji} | [Турнир] | ${ev.team1.trim()} vs ${ev.team2.trim()} | Кф. [реальный]
+
+1. 📊 Данные по источникам (что нашёл / что недоступно)
+2. ⚔️ Ключевой аргумент (только из цифр)
+3. 💥 Главный риск (конкретная механика)
+4. 🎯 Ставка + уверенность (🔴/🟡/🟢) + коэффициент
+`;
+  }).join("\n");
+
+  return `Ты спортивный аналитик по ставкам. Тебе нужно проанализировать ЭКСПРЕСС из ${filled.length} событий. Для каждого — найти данные из источников и дать оценку. В конце — итоговое заключение по всему экспрессу.
+
+${RULES}
+
+ДОПОЛНИТЕЛЬНОЕ ПРАВИЛО ДЛЯ ЭКСПРЕССА:
+- Экспресс проходит только если ВСЕ события заходят — учитывай это при оценке риска
+- Если хотя бы одно событие имеет уверенность 🔴 — рекомендуй убрать его из экспресса
+- Итоговый коэффициент экспресса = произведение всех коэффициентов (посчитай сам из найденных данных)
+
+═══════════════════════════════════════
+ЭКСПРЕСС — ${filled.length} СОБЫТИЙ
+═══════════════════════════════════════
+
+${eventBlocks}
+
+═══════════════════════════════════════
+ИТОГ ЭКСПРЕССА
+
+Для каждого события одной строкой:
+Событие N: [команды] | Ставка: [тип] | Кф: [X.XX] | Уверенность: 🔴/🟡/🟢
+
+Итоговый коэффициент экспресса: [произведение всех Кф]
+Общая уверенность в экспрессе: 🔴 Низкая / 🟡 Средняя / 🟢 Высокая
+
+Слабое звено экспресса (самое ненадёжное событие): [номер и почему]
+
+Рекомендация:
+— Если все 🟢/🟡 → "Экспресс обоснован. Ставить можно."
+— Если есть 🔴 → "Убрать Событие N. Без него экспресс жизнеспособен / нет."
+— Если данных мало по нескольким событиям → "Экспресс не рекомендую. Недостаточно данных."
+═══════════════════════════════════════`;
+}
+
+// ─── SINGLE EVENT FORM ────────────────────────────────────────────────────────
+
+function SingleEventForm({ sport, discipline, team1, team2, onSportSelect, onDisciplineSelect,
+  onTeam1Change, onTeam2Change, suggestions1, suggestions2, onPickSugg1, onPickSugg2 }) {
+  const cfg = getSourceCfg(sport, discipline);
+  return (
+    <>
+      <div className="section">
+        <div className="sec-label">01 // ВИД СПОРТА</div>
+        <div className="sport-grid">
+          {SPORTS.map(s => (
+            <button key={s.id} className={`sport-btn ${sport?.id===s.id?"active":""}`} onClick={() => onSportSelect(s)}>
+              <span className="em">{s.emoji}</span><span>{s.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {sport?.id === "esport" && (
+        <div className="section">
+          <div className="sec-label">02 // ДИСЦИПЛИНА</div>
+          <div className="disc-grid">
+            {ESPORT_DISCIPLINES.map(d => (
+              <button key={d.id} className={`disc-btn ${discipline?.id===d.id?"active":""}`} onClick={() => onDisciplineSelect(d)}>
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(sport && (sport.id !== "esport" || discipline)) && (
+        <div className="section">
+          <div className="sec-label">{sport?.id==="esport"?"03":"02"} // КОМАНДЫ / ИГРОКИ</div>
+          {cfg && (
+            <div className="source-pill">
+              <span className="sp-dot" />
+              <span className="sp-lbl">ГЛАВНЫЙ ИСТОЧНИК</span>
+              <span className="sp-val">{cfg.primary.label}</span>
+            </div>
+          )}
+          <div className="input-wrap">
+            <input className="ti" placeholder="Команда / Игрок 1" value={team1}
+              onChange={e => onTeam1Change(e.target.value)} autoComplete="off" />
+            {suggestions1.length > 0 && (
+              <div className="sugg-box">
+                {suggestions1.slice(0,4).map(s => <div key={s} className="sugg-row" onClick={() => onPickSugg1(s)}>{s}</div>)}
+              </div>
+            )}
+          </div>
+          <div className="vs-row"><div className="vsl"/><span className="vst">VS</span><div className="vsl"/></div>
+          <div className="input-wrap">
+            <input className="ti" placeholder="Команда / Игрок 2" value={team2}
+              onChange={e => onTeam2Change(e.target.value)} autoComplete="off" />
+            {suggestions2.length > 0 && (
+              <div className="sugg-box">
+                {suggestions2.slice(0,4).map(s => <div key={s} className="sugg-row" onClick={() => onPickSugg2(s)}>{s}</div>)}
+              </div>
+            )}
+          </div>
+          <div className="hint">// турнир и дата определяются по источникам</div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ─── EXPRESS EVENT ROW ────────────────────────────────────────────────────────
+
+function ExpressRow({ ev, idx, total, onChange, onRemove }) {
+  const [open, setOpen] = useState(idx === 0);
+  const [sugg1, setSugg1] = useState([]);
+  const [sugg2, setSugg2] = useState([]);
+
+  const cfg = getSourceCfg(ev.sport, ev.discipline);
+  const ready = ev.team1.trim().length > 1 && ev.team2.trim().length > 1 && ev.sport && (ev.sport.id !== "esport" || ev.discipline);
+
+  const upd = (patch) => onChange(idx, { ...ev, ...patch });
+
+  const handleSport = (s) => {
+    upd({ sport: s, discipline: null, team1: "", team2: "" });
+    setSugg1([]); setSugg2([]);
+    if (!open) setOpen(true);
+  };
+  const handleDisc = (d) => upd({ discipline: d });
+
+  const t1Change = (v) => {
+    upd({ team1: v });
+    const pool = EXAMPLES[ev.sport?.id] || [];
+    setSugg1(v.length > 0 ? pool.filter(e => e.toLowerCase().includes(v.toLowerCase()) && e.toLowerCase() !== v.toLowerCase()) : []);
+  };
+  const t2Change = (v) => {
+    upd({ team2: v });
+    const pool = EXAMPLES[ev.sport?.id] || [];
+    setSugg2(v.length > 0 ? pool.filter(e => e.toLowerCase().includes(v.toLowerCase()) && e.toLowerCase() !== v.toLowerCase()) : []);
+  };
+
+  const rowLabel = ready
+    ? `${ev.sport.emoji} ${ev.team1.trim()} vs ${ev.team2.trim()}`
+    : `СОБЫТИЕ ${idx + 1} — не заполнено`;
+
+  return (
+    <div className={`xrow ${ready?"xrow-ok":""}`}>
+      <div className="xrow-head" onClick={() => setOpen(o => !o)}>
+        <div className="xrow-num">{idx + 1}</div>
+        <div className="xrow-title">{rowLabel}</div>
+        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+          {ready && <span className="xrow-check">✓</span>}
+          <span className="xrow-arrow">{open ? "▲" : "▼"}</span>
+          {total > 1 && (
+            <button className="xrow-del" onClick={e => { e.stopPropagation(); onRemove(idx); }}>✕</button>
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <div className="xrow-body">
+          <div className="sec-label" style={{marginBottom:8}}>СПОРТ</div>
+          <div className="sport-grid" style={{marginBottom:12}}>
+            {SPORTS.map(s => (
+              <button key={s.id} className={`sport-btn ${ev.sport?.id===s.id?"active":""}`}
+                onClick={() => handleSport(s)} style={{padding:"9px 12px", fontSize:11}}>
+                <span className="em">{s.emoji}</span><span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {ev.sport?.id === "esport" && (
+            <>
+              <div className="sec-label" style={{marginBottom:8}}>ДИСЦИПЛИНА</div>
+              <div className="disc-grid" style={{marginBottom:12}}>
+                {ESPORT_DISCIPLINES.map(d => (
+                  <button key={d.id} className={`disc-btn ${ev.discipline?.id===d.id?"active":""}`}
+                    onClick={() => handleDisc(d)} style={{padding:"7px 12px", fontSize:11}}>
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {ev.sport && (ev.sport.id !== "esport" || ev.discipline) && (
+            <>
+              {cfg && (
+                <div className="source-pill" style={{marginBottom:10}}>
+                  <span className="sp-dot"/><span className="sp-lbl">ГЛАВНЫЙ</span>
+                  <span className="sp-val">{cfg.primary.label}</span>
+                </div>
+              )}
+              <div className="input-wrap" style={{marginBottom:0}}>
+                <input className="ti" placeholder="Команда / Игрок 1" value={ev.team1}
+                  onChange={e => t1Change(e.target.value)} autoComplete="off"/>
+                {sugg1.length > 0 && (
+                  <div className="sugg-box">
+                    {sugg1.slice(0,3).map(s => <div key={s} className="sugg-row" onClick={() => { upd({team1:s}); setSugg1([]); }}>{s}</div>)}
+                  </div>
+                )}
+              </div>
+              <div className="vs-row"><div className="vsl"/><span className="vst">VS</span><div className="vsl"/></div>
+              <div className="input-wrap">
+                <input className="ti" placeholder="Команда / Игрок 2" value={ev.team2}
+                  onChange={e => t2Change(e.target.value)} autoComplete="off"/>
+                {sugg2.length > 0 && (
+                  <div className="sugg-box">
+                    {sugg2.slice(0,3).map(s => <div key={s} className="sugg-row" onClick={() => { upd({team2:s}); setSugg2([]); }}>{s}</div>)}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── MAIN ─────────────────────────────────────────────────────────────────────
+
+const EMPTY_EVENT = () => ({ sport: null, discipline: null, team1: "", team2: "" });
+const MAX_EVENTS = 5;
+
+function BettingAnalystUI() {
+  const [mode, setMode] = useState("single"); // "single" | "express"
+
+  // single
+  const [sport, setSport] = useState(null);
+  const [discipline, setDiscipline] = useState(null);
+  const [team1, setTeam1] = useState("");
+  const [team2, setTeam2] = useState("");
+  const [sugg1, setSugg1] = useState([]);
+  const [sugg2, setSugg2] = useState([]);
+
+  // express
+  const [events, setEvents] = useState([EMPTY_EVENT(), EMPTY_EVENT()]);
+
+  // shared
+  const [copied, setCopied] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const iv = setInterval(() => setTick(t => t + 1), 1000);
+    return () => clearInterval(iv);
+  }, []);
+
+  // single handlers
+  const step = !sport ? 1 : (sport.id === "esport" && !discipline) ? 2 : 3;
+  const handleSportSelect = (s) => { setSport(s); setDiscipline(null); setTeam1(""); setTeam2(""); setShowPrompt(false); setSugg1([]); setSugg2([]); };
+  const handleDisciplineSelect = (d) => { setDiscipline(d); setShowPrompt(false); };
+  const handleT1 = (v) => { setTeam1(v); setShowPrompt(false); const pool = EXAMPLES[sport?.id]||[]; setSugg1(v.length>0?pool.filter(e=>e.toLowerCase().includes(v.toLowerCase())&&e.toLowerCase()!==v.toLowerCase()):[]); };
+  const handleT2 = (v) => { setTeam2(v); setShowPrompt(false); const pool = EXAMPLES[sport?.id]||[]; setSugg2(v.length>0?pool.filter(e=>e.toLowerCase().includes(v.toLowerCase())&&e.toLowerCase()!==v.toLowerCase()):[]); };
+
+  const canSingle = team1.trim().length > 1 && team2.trim().length > 1 && sport && (sport.id !== "esport" || discipline);
+
+  // express handlers
+  const filledEvents = events.filter(e => e.team1.trim().length > 1 && e.team2.trim().length > 1 && e.sport && (e.sport.id !== "esport" || e.discipline));
+  const canExpress = filledEvents.length >= 2;
+
+  const updateEvent = (idx, ev) => setEvents(prev => prev.map((e, i) => i === idx ? ev : e));
+  const addEvent = () => { if (events.length < MAX_EVENTS) setEvents(prev => [...prev, EMPTY_EVENT()]); };
+  const removeEvent = (idx) => { setEvents(prev => prev.filter((_, i) => i !== idx)); setShowPrompt(false); };
+
+  // copy
+  const doCopy = (text) => {
+    setShowPrompt(true);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }).catch(() => fb(text));
+    } else { fb(text); }
+  };
+  const fb = (text) => {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      if (document.execCommand("copy")) { setCopied(true); setTimeout(() => setCopied(false), 2500); }
+      document.body.removeChild(ta);
+    } catch(e) {}
+  };
+
+  // handleCopy берёт уже кешированный promptText — не вызывает generate повторно (баг 2)
+  const handleCopy = () => {
+    if (promptText) doCopy(promptText);
+  };
+
+  const canGen = mode === "single" ? canSingle : canExpress;
+
+  // useMemo: не пересчитываем промт при каждом рендере (баг 2)
+  const promptText = useMemo(() => {
+    if (!canGen) return "";
+    if (mode === "single") return generateSinglePrompt(team1, team2, sport, discipline);
+    return generateExpressPrompt(events);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, canGen, team1, team2, sport, discipline, events]);
+
+  const cfg = getSourceCfg(sport, discipline);
+
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString("ru-RU", { hour:"2-digit", minute:"2-digit", second:"2-digit" });
+
+  const switchMode = (m) => { setMode(m); setShowPrompt(false); setCopied(false); };
+
+  return (
+    <div style={{ minHeight:"100vh", background:"#060608", fontFamily:"'Courier New',monospace", position:"relative", display:"flex", alignItems:"flex-start", justifyContent:"center", padding:"28px 16px 56px" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Bebas+Neue&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0;}
+
+        @keyframes slide-in  { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+        @keyframes flicker   { 0%,100%{opacity:1} 88%{opacity:.7} 90%{opacity:1} 95%{opacity:.85} 96%{opacity:1} }
+        @keyframes glow-red  { 0%,100%{box-shadow:0 0 0 1px #ff3c0022,0 0 20px #ff3c0005} 50%{box-shadow:0 0 0 1px #ff3c0044,0 0 35px #ff3c0012} }
+        @keyframes glow-gold { 0%,100%{box-shadow:0 0 0 1px #f5a62322,0 0 20px #f5a62305} 50%{box-shadow:0 0 0 1px #f5a62344,0 0 35px #f5a62312} }
+        @keyframes scanline  { 0%{transform:translateY(-100px)} 100%{transform:translateY(100vh)} }
+        @keyframes blink     { 0%,100%{opacity:1} 50%{opacity:0} }
+        @keyframes pop       { 0%{transform:scale(1)} 40%{transform:scale(1.03)} 100%{transform:scale(1)} }
+
+        .wrap { width:100%; max-width:560px; position:relative; z-index:1; }
+
+        .top-bar { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:18px; }
+        .logo { font-family:'Bebas Neue',sans-serif; font-size:52px; letter-spacing:.06em; line-height:1; color:#f0f0f0; }
+        .logo span { color:#ff3c00; }
+        .top-meta { text-align:right; font-family:'Space Mono',monospace; font-size:9px; color:#333; letter-spacing:.12em; line-height:1.8; }
+        .top-meta .live { color:#ff3c0080; animation:flicker 6s infinite; }
+
+        /* MODE TOGGLE */
+        .mode-toggle {
+          display:flex; gap:0; margin-bottom:20px;
+          border:1px solid #ffffff0e; overflow:hidden;
+        }
+        .mode-btn {
+          flex:1; padding:11px 0; background:transparent;
+          font-family:'Space Mono',monospace; font-size:11px;
+          letter-spacing:.14em; cursor:pointer; border:none;
+          transition:all .15s; color:#333; position:relative;
+        }
+        .mode-btn.single-active  { background:#ff3c0015; color:#ff3c00; }
+        .mode-btn.express-active { background:#f5a62315; color:#f5a623; }
+        .mode-btn .mode-icon { font-size:13px; margin-right:7px; }
+        .mode-divider { width:1px; background:#ffffff0e; flex-shrink:0; }
+
+        /* EXPRESS TAG */
+        .express-tag {
+          display:inline-block; font-family:'Space Mono',monospace;
+          font-size:7px; letter-spacing:.18em; padding:2px 6px;
+          border:1px solid #f5a62340; color:#f5a62380;
+          margin-left:8px; vertical-align:middle; border-radius:1px;
+        }
+
+        /* CARD */
+        .card {
+          background:#0c0c0e; border:1px solid #ffffff0e; padding:24px 24px;
+          position:relative;
+        }
+        .card.single-card { border-top:2px solid #ff3c00; animation:glow-red 5s ease-in-out infinite; }
+        .card.express-card { border-top:2px solid #f5a623; animation:glow-gold 5s ease-in-out infinite; }
+
+        /* STEP TRACK */
+        .step-track { display:flex; gap:4px; margin-bottom:22px; }
+        .step-seg { height:3px; flex:1; background:#1a1a1e; border-radius:1px; transition:background .3s; }
+        .step-seg.done   { background:#ff3c00; }
+        .step-seg.active { background:#ff3c0060; }
+        .step-seg.xdone  { background:#f5a623; }
+
+        /* SECTION */
+        .section { animation:slide-in .2s ease; margin-bottom:18px; }
+        .sec-label {
+          font-family:'Space Mono',monospace; font-size:9px;
+          letter-spacing:.22em; color:#ff3c0070; text-transform:uppercase;
+          margin-bottom:10px; display:flex; align-items:center; gap:8px;
+        }
+        .sec-label::after { content:''; flex:1; height:1px; background:#ff3c0015; }
+        .sec-label.gold { color:#f5a62370; }
+        .sec-label.gold::after { background:#f5a62315; }
+
+        /* SPORT/DISC BUTTONS */
+        .sport-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+        .disc-grid  { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+        .sport-btn {
+          background:transparent; border:1px solid #ffffff0a; color:#444;
+          padding:12px 14px; cursor:pointer; font-family:'Space Mono',monospace;
+          font-size:12px; letter-spacing:.06em; transition:all .12s;
+          display:flex; align-items:center; gap:10px; width:100%; text-align:left;
+        }
+        .sport-btn:hover  { border-color:#ffffff20; color:#aaa; background:#ffffff05; }
+        .sport-btn.active { border-color:#ff3c00; color:#fff; background:#ff3c0010; }
+        .disc-btn {
+          background:transparent; border:1px solid #ffffff0a; color:#444;
+          padding:10px 14px; cursor:pointer; font-family:'Space Mono',monospace;
+          font-size:11px; letter-spacing:.06em; transition:all .12s; width:100%; text-align:left;
+        }
+        .disc-btn:hover  { border-color:#ffffff20; color:#aaa; background:#ffffff05; }
+        .disc-btn.active { border-color:#ff3c00; color:#fff; background:#ff3c0010; }
+        .em { font-size:16px; }
+
+        /* INPUTS */
+        .input-wrap { position:relative; margin-bottom:0; }
+        .ti {
+          background:#08080a; border:1px solid #ffffff0d; border-bottom-color:#ffffff18;
+          color:#f0f0f0; padding:13px 16px; font-family:'Space Mono',monospace;
+          font-size:13px; width:100%; outline:none; letter-spacing:.04em; transition:border-color .15s;
+        }
+        .ti:focus { border-color:#ff3c0060; border-bottom-color:#ff3c00; }
+        .ti::placeholder { color:#222; }
+
+        .vs-row { display:flex; align-items:center; gap:12px; margin:8px 0; }
+        .vsl { flex:1; height:1px; background:#ffffff06; }
+        .vst { font-family:'Bebas Neue',sans-serif; font-size:16px; letter-spacing:.2em; color:#252528; }
+
+        /* SUGGESTIONS */
+        .sugg-box { position:absolute; top:100%; left:0; right:0; z-index:30; background:#0e0e12; border:1px solid #ffffff0d; border-top:none; }
+        .sugg-row { padding:9px 16px; font-family:'Space Mono',monospace; font-size:11px; color:#444; cursor:pointer; border-bottom:1px solid #ffffff04; transition:all .1s; }
+        .sugg-row:last-child { border-bottom:none; }
+        .sugg-row:hover { background:#ff3c0010; color:#ff3c00; }
+
+        /* SOURCE PILL */
+        .source-pill { border:1px solid #ff3c0025; padding:8px 14px; display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+        .sp-dot { width:6px; height:6px; border-radius:50%; background:#ff3c00; flex-shrink:0; }
+        .sp-lbl { font-family:'Space Mono',monospace; font-size:9px; color:#555; letter-spacing:.15em; }
+        .sp-val { font-family:'Space Mono',monospace; font-size:11px; color:#ff3c00; letter-spacing:.08em; margin-left:auto; }
+
+        /* HINT */
+        .hint { font-family:'Space Mono',monospace; font-size:9px; color:#222; letter-spacing:.1em; margin-top:8px; }
+        .hint::before { content:'// '; color:#ff3c0030; }
+
+        /* ── EXPRESS ROWS ── */
+        .xrow {
+          border:1px solid #ffffff0a; margin-bottom:8px;
+          transition:border-color .2s; animation:slide-in .2s ease;
+        }
+        .xrow-ok { border-color:#f5a62330; }
+        .xrow-head {
+          display:flex; align-items:center; gap:10px;
+          padding:11px 14px; cursor:pointer; user-select:none;
+        }
+        .xrow-num {
+          font-family:'Bebas Neue',sans-serif; font-size:20px; line-height:1;
+          color:#f5a62360; flex-shrink:0; width:18px;
+        }
+        .xrow.xrow-ok .xrow-num { color:#f5a623; }
+        .xrow-title {
+          font-family:'Space Mono',monospace; font-size:10px;
+          color:#444; letter-spacing:.06em; flex:1; overflow:hidden;
+          white-space:nowrap; text-overflow:ellipsis;
+        }
+        .xrow.xrow-ok .xrow-title { color:#ccc; }
+        .xrow-check { color:#f5a623; font-size:10px; }
+        .xrow-arrow { font-size:8px; color:#333; }
+        .xrow-del {
+          background:transparent; border:none; color:#333; cursor:pointer;
+          font-size:11px; padding:2px 4px; transition:color .1s;
+        }
+        .xrow-del:hover { color:#ff3c00; }
+        .xrow-body { padding:14px; border-top:1px solid #ffffff08; }
+
+        /* ADD EVENT BTN */
+        .add-btn {
+          width:100%; background:transparent; border:1px dashed #f5a62330;
+          color:#f5a62360; padding:11px; font-family:'Space Mono',monospace;
+          font-size:10px; letter-spacing:.14em; cursor:pointer; transition:all .15s;
+          margin-bottom:16px;
+        }
+        .add-btn:hover { border-color:#f5a62360; color:#f5a623; background:#f5a62308; }
+        .add-btn:disabled { opacity:.3; cursor:not-allowed; }
+
+        /* EXPRESS COUNTER */
+        .xcount {
+          font-family:'Space Mono',monospace; font-size:9px; color:#555;
+          letter-spacing:.14em; text-align:center; margin-bottom:14px;
+        }
+        .xcount span { color:#f5a623; }
+
+        /* PROMPT AREA */
+        .prompt-area {
+          background:#06060a; border:1px solid #ffffff08; padding:12px 14px;
+          font-family:'Space Mono',monospace; font-size:9.5px; color:#333;
+          line-height:1.75; width:100%; height:140px; resize:none; outline:none;
+          white-space:pre; overflow-y:auto; letter-spacing:.02em; cursor:text;
+          scrollbar-width:thin; scrollbar-color:#ff3c0025 transparent;
+          display:block; margin-bottom:12px;
+        }
+
+        /* COPY BTN */
+        .copy-btn {
+          background:#ff3c00; color:#fff; border:none; padding:15px 24px;
+          font-family:'Bebas Neue',sans-serif; font-size:16px; letter-spacing:.22em;
+          cursor:pointer; width:100%; transition:all .12s;
+        }
+        .copy-btn:hover:not(:disabled) { background:#ff5520; box-shadow:0 0 24px #ff3c0040; }
+        .copy-btn:disabled { background:#ff3c0020; color:#ff3c0050; cursor:not-allowed; }
+        .copy-btn.success { background:#22cc44; }
+        .copy-btn.gold-btn { background:#f5a623; color:#000; }
+        .copy-btn.gold-btn:hover:not(:disabled) { background:#f7b840; box-shadow:0 0 24px #f5a62340; }
+        .copy-btn.gold-btn.success { background:#22cc44; }
+
+        /* TAGS */
+        .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+        .tag { font-family:'Space Mono',monospace; font-size:8px; letter-spacing:.15em; color:#333; border:1px solid #ffffff08; padding:3px 8px; }
+        .tag.red  { border-color:#ff3c0030; color:#ff3c0060; }
+        .tag.gold { border-color:#f5a62330; color:#f5a62360; }
+
+        /* RESET */
+        .reset-btn {
+          background:transparent; border:none; color:#222; font-family:'Space Mono',monospace;
+          font-size:10px; letter-spacing:.12em; cursor:pointer; padding:8px;
+          transition:color .15s; display:block; margin:14px auto 0;
+        }
+        .reset-btn:hover { color:#ff3c0060; }
+
+        /* FOOTER */
+        .footer {
+          margin-top:18px; border-top:1px solid #ffffff06; padding-top:14px;
+          display:flex; justify-content:space-between;
+          font-family:'Space Mono',monospace; font-size:8px; color:#1e1e22; letter-spacing:.14em;
+        }
+
+        /* BG */
+        .gridbg { position:fixed; inset:0; pointer-events:none; background-image:linear-gradient(#ff3c0004 1px,transparent 1px),linear-gradient(90deg,#ff3c0004 1px,transparent 1px); background-size:48px 48px; z-index:0; }
+        .scanline { position:fixed; left:0; right:0; top:0; height:80px; background:linear-gradient(transparent,#ff3c0004,transparent); animation:scanline 10s linear infinite; pointer-events:none; z-index:0; }
+        .cursor { display:inline-block; width:6px; height:11px; background:#ff3c00; margin-left:2px; animation:blink 1s step-end infinite; vertical-align:middle; }
+
+        /* EXPRESS SEPARATOR */
+        .xsep { height:1px; background:#f5a62315; margin:18px 0; }
+      `}</style>
+
+      <div className="gridbg" />
+      <div className="scanline" />
+
+      <div className="wrap">
+
+        {/* TOP BAR */}
+        <div className="top-bar">
+          <div>
+            <div style={{ fontFamily:"'Space Mono',monospace", fontSize:9, letterSpacing:".2em", color:"#ff3c0050", marginBottom:4 }}>
+              SYSTEM_ONLINE<span className="cursor" />
+            </div>
+            <div className="logo">BET<span>SCOUT</span></div>
+          </div>
+          <div className="top-meta">
+            <div>{timeStr}</div>
+            <div style={{ color:"#222" }}>SOURCE-DRIVEN ENGINE</div>
+            <div className="live">● LIVE</div>
+          </div>
+        </div>
+
+        {/* MODE TOGGLE */}
+        <div className="mode-toggle">
+          <button className={`mode-btn ${mode==="single"?"single-active":""}`} onClick={() => switchMode("single")}>
+            <span className="mode-icon">🎯</span>ОДИНОЧНАЯ
+          </button>
+          <div className="mode-divider" />
+          <button className={`mode-btn ${mode==="express"?"express-active":""}`} onClick={() => switchMode("express")}>
+            <span className="mode-icon">⚡</span>ЭКСПРЕСС
+            <span className="express-tag">до {MAX_EVENTS}</span>
+          </button>
+        </div>
+
+        {/* CARD */}
+        <div className={`card ${mode==="single"?"single-card":"express-card"}`}>
+
+          {/* ── SINGLE MODE ── */}
+          {mode === "single" && (
+            <>
+              <div className="step-track">
+                {[1,2,3].map(s => <div key={s} className={`step-seg ${step>s?"done":step===s?"active":""}`} />)}
+              </div>
+
+              <SingleEventForm
+                sport={sport} discipline={discipline} team1={team1} team2={team2}
+                onSportSelect={handleSportSelect} onDisciplineSelect={handleDisciplineSelect}
+                onTeam1Change={handleT1} onTeam2Change={handleT2}
+                suggestions1={sugg1} suggestions2={sugg2}
+                onPickSugg1={v => { setTeam1(v); setSugg1([]); }}
+                onPickSugg2={v => { setTeam2(v); setSugg2([]); }}
+              />
+
+              {canSingle && (
+                <div className="section" style={{marginBottom:0}}>
+                  {showPrompt && (
+                    <>
+                      <div className="sec-label" style={{marginBottom:8}}>{copied?"✓ СКОПИРОВАНО":"ПРОМТ ГОТОВ — CTRL+A → CTRL+C"}</div>
+                      <textarea className="prompt-area" readOnly value={promptText}
+                        onClick={e => { e.target.focus(); e.target.select(); }} />
+                    </>
+                  )}
+                  <button className={`copy-btn ${copied?"success":""}`} onClick={handleCopy}>
+                    {copied ? "✓  СКОПИРОВАНО — ВСТАВЛЯЙ В CLAUDE" : "⌘  СГЕНЕРИРОВАТЬ И СКОПИРОВАТЬ ПРОМТ"}
+                  </button>
+                  <div className="tags">
+                    {cfg && <span className="tag red">{cfg.primary.label} PRIMARY</span>}
+                    <span className="tag red">SOURCE-BASED ONLY</span>
+                    <span className="tag">NO FAKE DATA</span>
+                    <span className="tag">NO OPTIMISM</span>
+                  </div>
+                </div>
+              )}
+
+              {sport && <button className="reset-btn" onClick={() => { setSport(null); setDiscipline(null); setTeam1(""); setTeam2(""); setShowPrompt(false); setCopied(false); setSugg1([]); setSugg2([]); }}>[ СБРОСИТЬ ]</button>}
+            </>
+          )}
+
+          {/* ── EXPRESS MODE ── */}
+          {mode === "express" && (
+            <>
+              <div className="step-track">
+                {Array.from({length: MAX_EVENTS}, (_, i) => (
+                  <div key={i} className={`step-seg ${i < filledEvents.length ? "xdone" : ""}`} />
+                ))}
+              </div>
+
+              <div className="sec-label gold" style={{marginBottom:14}}>
+                СОБЫТИЯ ЭКСПРЕССА
+              </div>
+
+              {events.map((ev, i) => (
+                <ExpressRow key={i} ev={ev} idx={i} total={events.length}
+                  onChange={updateEvent} onRemove={removeEvent} />
+              ))}
+
+              {events.length < MAX_EVENTS && (
+                <button className="add-btn" onClick={addEvent}>
+                  + ДОБАВИТЬ СОБЫТИЕ ({events.length}/{MAX_EVENTS})
+                </button>
+              )}
+
+              {canExpress ? (
+                <div className="xcount">
+                  ГОТОВО К АНАЛИЗУ: <span>{filledEvents.length}</span> / {events.length} событий
+                </div>
+              ) : (
+                <div className="xcount">
+                  ЗАПОЛНИ МИНИМУМ <span>2</span> СОБЫТИЯ
+                </div>
+              )}
+
+              <div className="xsep" />
+
+              {showPrompt && (
+                <>
+                  <div className="sec-label gold" style={{marginBottom:8}}>{copied?"✓ СКОПИРОВАНО":"ПРОМТ ГОТОВ — CTRL+A → CTRL+C"}</div>
+                  <textarea className="prompt-area" readOnly value={promptText}
+                    onClick={e => { e.target.focus(); e.target.select(); }} />
+                </>
+              )}
+
+              <button className={`copy-btn gold-btn ${copied?"success":""}`} onClick={handleCopy} disabled={!canExpress}>
+                {copied ? "✓  СКОПИРОВАНО — ВСТАВЛЯЙ В CLAUDE" : `⚡  СГЕНЕРИРОВАТЬ ЭКСПРЕСС-ПРОМТ (${filledEvents.length} СОБ.)`}
+              </button>
+
+              <div className="tags">
+                <span className="tag gold">ЭКСПРЕСС ДО {MAX_EVENTS} СОБ.</span>
+                <span className="tag gold">АНАЛИЗ СЛАБОГО ЗВЕНА</span>
+                <span className="tag">SOURCE-BASED</span>
+                <span className="tag">NO FAKE DATA</span>
+              </div>
+
+              <button className="reset-btn" onClick={() => { setEvents([EMPTY_EVENT(), EMPTY_EVENT()]); setShowPrompt(false); setCopied(false); }}>[ СБРОСИТЬ ЭКСПРЕСС ]</button>
+            </>
+          )}
+
+          <div className="footer">
+            <span>DATA-DRIVEN</span>
+            <span>{mode === "express" ? "EXPRESS ENGINE" : "VALUE ONLY"}</span>
+            <span>NO EMOTION</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<BettingAnalystUI />);
+  </script>
+</body>
+</html>
